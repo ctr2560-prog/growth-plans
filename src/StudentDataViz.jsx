@@ -245,6 +245,40 @@ const formatDate = (iso) => {
     ' at ' + d.toLocaleTimeString('en-AU', { hour: '2-digit', minute: '2-digit' });
 };
 
+// ── Search ────────────────────────────────────────────────────────────────────
+
+// Every word typed must appear somewhere in the student's name or goals, in any
+// order, so "fractions calculator" finds a goal mentioning both.
+const searchWords = (q) => q.toLowerCase().split(/\s+/).filter(Boolean);
+
+const matchesSearch = (student, goals, words) => {
+  const text = [student.name, ...GOAL_TYPES.map((g) => goals[g.key])]
+    .join(' ').toLowerCase();
+  return words.every((w) => text.includes(w));
+};
+
+// The first goal that mentions a search word the name doesn't, trimmed to a
+// short snippet around it, so staff can see why a student matched.
+const goalSnippet = (student, goals, words) => {
+  const name = student.name.toLowerCase();
+  const word = words.find((w) => !name.includes(w));
+  if (!word) return null;
+  for (const g of GOAL_TYPES) {
+    const text = goals[g.key] || '';
+    const at = text.toLowerCase().indexOf(word);
+    if (at === -1) continue;
+    const start = Math.max(0, at - 30);
+    const end = Math.min(text.length, at + word.length + 40);
+    return {
+      label: g.label,
+      before: (start > 0 ? '…' : '') + text.slice(start, at),
+      hit: text.slice(at, at + word.length),
+      after: text.slice(at + word.length, end) + (end < text.length ? '…' : ''),
+    };
+  }
+  return null;
+};
+
 // ── Tooltip ──────────────────────────────────────────────────────────────────
 
 const SupportTooltip = ({ x, y, metricName, level }) => {
@@ -456,7 +490,7 @@ const emptyGoals = () => Object.fromEntries(GOAL_TYPES.map((g) => [g.key, '']));
 const goalsFromStudent = (student) =>
   Object.fromEntries(GOAL_TYPES.map((g) => [g.key, student[g.key] || '']));
 
-const StudentGoals = ({ student }) => {
+const StudentGoals = ({ student, onSaved }) => {
   const [goals, setGoals] = useState(emptyGoals);
   const [draft, setDraft] = useState(emptyGoals);
   const [editing, setEditing] = useState(false);
@@ -493,6 +527,7 @@ const StudentGoals = ({ student }) => {
         { merge: true },
       );
       setGoals(draft);
+      onSaved?.(draft);
       setEditing(false);
     } catch {
       alert('Could not save goals. Check your connection and try again.');
@@ -840,6 +875,8 @@ const StudentDataViz = () => {
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  // Goals teachers have edited in the app, keyed by commentId, for searching.
+  const [savedGoals, setSavedGoals] = useState({});
 
   // Load from Firestore on mount
   useEffect(() => {
@@ -855,7 +892,20 @@ const StudentDataViz = () => {
     }).finally(() => {
       setView('search');
     });
+    getDocs(collection(db, 'studentComments')).then((snap) => {
+      const all = {};
+      snap.forEach((d) => { all[d.id] = d.data(); });
+      setSavedGoals(all);
+    }).catch(() => {
+      // search falls back to names and spreadsheet goals
+    });
   }, []);
+
+  // Same rule as the goals panel: an edited goal wins over the spreadsheet.
+  const goalsOf = (student) => {
+    const sv = savedGoals[commentId(student.name)] || {};
+    return Object.fromEntries(GOAL_TYPES.map((g) => [g.key, sv[g.key] || student[g.key] || '']));
+  };
 
   const handleFileUpload = (event) => {
     const file = event.target.files[0];
@@ -909,8 +959,9 @@ const StudentDataViz = () => {
     setConfirmClear(false);
   };
 
+  const words = searchWords(searchQuery);
   const filteredStudents = data
-    ? data.filter((s) => s.name.toLowerCase().includes(searchQuery.toLowerCase()))
+    ? data.filter((s) => matchesSearch(s, goalsOf(s), words))
     : [];
 
   const searchRef = useRef(null);
@@ -1113,7 +1164,7 @@ const StudentDataViz = () => {
                 <input
                   ref={searchRef}
                   type="text"
-                  placeholder="Search students"
+                  placeholder="Search names or goals"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="w-full pl-9 pr-9 py-2.5 rounded-lg bg-brand-paper text-sm text-brand-ink placeholder-brand-slate/70 border border-transparent focus:outline-none focus:bg-white focus:border-brand-blue focus:ring-2 focus:ring-brand-blue/20"
@@ -1151,6 +1202,15 @@ const StudentDataViz = () => {
                           <LevelChip key={m.key} abbr={m.abbr} value={student[m.key]} />
                         ))}
                       </div>
+                      {(() => {
+                        const snip = words.length ? goalSnippet(student, goalsOf(student), words) : null;
+                        return snip && (
+                          <p className="text-xs text-brand-slate mt-1.5 leading-snug line-clamp-2">
+                            <span className="font-semibold text-brand-blue">{snip.label}: </span>
+                            {snip.before}<mark className="bg-brand-tint text-brand-ink rounded px-0.5">{snip.hit}</mark>{snip.after}
+                          </p>
+                        );
+                      })()}
                     </div>
                   </button>
                 );
@@ -1218,7 +1278,14 @@ const StudentDataViz = () => {
                   </div>
                 </section>
 
-                <StudentGoals key={selectedStudent.name} student={selectedStudent} />
+                <StudentGoals
+                  key={selectedStudent.name}
+                  student={selectedStudent}
+                  onSaved={(g) => setSavedGoals((all) => ({
+                    ...all,
+                    [commentId(selectedStudent.name)]: { ...all[commentId(selectedStudent.name)], ...g },
+                  }))}
+                />
               </>
             )}
           </main>
