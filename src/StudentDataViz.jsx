@@ -872,6 +872,7 @@ const StudentDataViz = () => {
   const [view, setView] = useState('loading'); // 'loading' | 'search' | 'student'
   const [adminOpen, setAdminOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [classFilter, setClassFilter] = useState(''); // '' = all classes
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -921,6 +922,7 @@ const StudentDataViz = () => {
 
         const processed = jsonData.map((row) => ({
           name: row.Name || row.name || row.Student || 'Unknown',
+          className: pickGoal(row, 'Class', 'Roll Class', 'Roll Call', 'Roll Group', 'Year/Class'),
           reading: pickScore(row, 'Reading'),
           writing: pickScore(row, 'Writing'),
           literacy: pickScore(row, 'Literacy'), // older single-score spreadsheets
@@ -938,10 +940,11 @@ const StudentDataViz = () => {
         setFileName(file.name);
         setUploadedAt(at);
         setSearchQuery('');
+        setClassFilter('');
         setAdminOpen(false);
         setView('search');
       } catch {
-        alert('Error reading file. Please ensure it has columns: Name, Reading, Writing, Numeracy, Attendance, Literacy Goal, Numeracy Goal, Pathways Goal');
+        alert('Error reading file. Please ensure it has columns: Name, Class (optional), Reading, Writing, Numeracy, Attendance, Literacy Goal, Numeracy Goal, Pathways Goal');
       } finally {
         setUploading(false);
       }
@@ -955,14 +958,23 @@ const StudentDataViz = () => {
     setFileName('');
     setUploadedAt(null);
     setSearchQuery('');
+    setClassFilter('');
     setSelectedStudent(null);
     setConfirmClear(false);
   };
 
+  // Classes from the spreadsheet's optional Class column, in natural order
+  // (7A, 7B … 10A). Older uploads have none, so the filter stays hidden.
+  const classes = data
+    ? [...new Set(data.map((s) => s.className).filter(Boolean))]
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+    : [];
+
   const words = searchWords(searchQuery);
   const filteredStudents = data
-    ? data.filter((s) => matchesSearch(s, goalsOf(s), words))
+    ? data.filter((s) => (!classFilter || s.className === classFilter) && matchesSearch(s, goalsOf(s), words))
     : [];
+  const filtering = Boolean(searchQuery || classFilter);
 
   const searchRef = useRef(null);
 
@@ -970,6 +982,7 @@ const StudentDataViz = () => {
   const goHome = () => {
     setSelectedStudent(null);
     setSearchQuery('');
+    setClassFilter('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1036,6 +1049,7 @@ const StudentDataViz = () => {
                 <p className="text-xs text-gray-500 mb-4 leading-relaxed">
                   Excel (.xlsx / .xls / .csv) with columns:{' '}
                   <strong className="text-gray-700">Name</strong>,{' '}
+                  <strong className="text-gray-700">Class</strong> (optional),{' '}
                   <strong className="text-gray-700">Reading</strong>,{' '}
                   <strong className="text-gray-700">Writing</strong>,{' '}
                   <strong className="text-gray-700">Numeracy</strong>,{' '}
@@ -1176,14 +1190,30 @@ const StudentDataViz = () => {
                   </button>
                 )}
               </div>
-              <div className="text-xs text-brand-slate mt-2.5 px-1">
-                {searchQuery ? `${filteredStudents.length} of ${data.length} students` : `${data.length} students`}
+              <div className="flex items-center justify-between gap-2 mt-2.5 px-1">
+                <span className="text-xs text-brand-slate">
+                  {filtering ? `${filteredStudents.length} of ${data.length} students` : `${data.length} students`}
+                </span>
+                {classes.length > 0 && (
+                  <select
+                    value={classFilter}
+                    onChange={(e) => setClassFilter(e.target.value)}
+                    aria-label="Filter by class"
+                    className={`text-xs font-medium rounded-md border px-2 py-1 focus:outline-none focus:ring-2 focus:ring-brand-blue/30
+                      ${classFilter ? 'border-brand-blue text-brand-blue bg-brand-tint' : 'border-brand-line text-brand-ink bg-white'}`}
+                  >
+                    <option value="">All classes</option>
+                    {classes.map((c) => <option key={c} value={c}>Class {c}</option>)}
+                  </select>
+                )}
               </div>
             </div>
 
             <div className="overflow-y-auto flex-1">
               {filteredStudents.length === 0 ? (
-                <p className="text-sm text-brand-slate p-6 text-center">No students match &ldquo;{searchQuery}&rdquo;.</p>
+                <p className="text-sm text-brand-slate p-6 text-center">
+                  {searchQuery ? <>No students match &ldquo;{searchQuery}&rdquo;{classFilter && ` in class ${classFilter}`}.</> : `No students in class ${classFilter}.`}
+                </p>
               ) : filteredStudents.map((student, idx) => {
                 const active = selectedStudent?.name === student.name;
                 return (
@@ -1196,7 +1226,10 @@ const StudentDataViz = () => {
                   >
                     <Avatar name={student.name} />
                     <div className="flex-1 min-w-0">
-                      <div className={`text-sm truncate ${active ? 'font-bold text-brand-blue' : 'font-semibold text-brand-ink'}`}>{student.name}</div>
+                      <div className="flex items-baseline justify-between gap-2">
+                        <div className={`text-sm truncate ${active ? 'font-bold text-brand-blue' : 'font-semibold text-brand-ink'}`}>{student.name}</div>
+                        {student.className && <span className="text-[11px] text-brand-slate flex-shrink-0">{student.className}</span>}
+                      </div>
                       <div className="flex flex-wrap gap-1 mt-1.5">
                         {metricsFor(student).map((m) => (
                           <LevelChip key={m.key} abbr={m.abbr} value={student[m.key]} />
@@ -1238,6 +1271,7 @@ const StudentDataViz = () => {
                     <Avatar name={selectedStudent.name} size="lg" />
                     <div className="min-w-0">
                       <h2 className="font-display font-extrabold text-2xl text-brand-ink leading-tight">{selectedStudent.name}</h2>
+                      {selectedStudent.className && <p className="text-sm text-brand-slate mt-0.5">Class {selectedStudent.className}</p>}
                       <div className="mt-2">
                         <DownloadButton students={[selectedStudent]} label="Parent report" busyLabel="Preparing…" />
                       </div>
