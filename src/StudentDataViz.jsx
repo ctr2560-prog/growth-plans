@@ -655,7 +655,7 @@ const HowToReadPanel = () => {
   const pct = (v) => `${v * 10}%`;
 
   return (
-    <div className="absolute right-0 top-full mt-2 z-40 w-[min(720px,calc(100vw-32px))] bg-white border border-brand-line rounded-2xl shadow-lg">
+    <div className="absolute right-0 top-full mt-2 z-40 w-[min(720px,calc(100vw-32px))] max-h-[calc(100vh-96px)] overflow-y-auto bg-white border border-brand-line rounded-2xl shadow-lg">
 
       {/* 1. Reading a bar */}
       <div className="p-6">
@@ -712,7 +712,7 @@ const HowToReadPanel = () => {
       </div>
 
       {/* 2. Reading a code */}
-      <div className="p-6 border-t border-brand-line bg-brand-paper rounded-b-2xl">
+      <div className="p-6 border-t border-brand-line bg-brand-paper">
         <h4 className="font-display font-bold text-brand-ink text-[15px]">Reading a code</h4>
         <p className="text-sm text-brand-slate mt-1">Each band is split into three levels. A code is the band, then the level.</p>
 
@@ -751,6 +751,28 @@ const HowToReadPanel = () => {
               </React.Fragment>
             ))}
           </dl>
+        </div>
+      </div>
+
+      {/* 3. Where the scores come from */}
+      <div className="p-6 border-t border-brand-line">
+        <h4 className="font-display font-bold text-brand-ink text-[15px]">Where the scores come from</h4>
+        <p className="text-sm text-brand-slate mt-1">
+          Each score brings several results together, converted to the same 0 to 10 scale.
+        </p>
+        <div className="mt-4 grid sm:grid-cols-2 gap-x-10 gap-y-3 text-sm">
+          <div>
+            <div className="font-semibold text-brand-ink">Reading, Writing and Numeracy</div>
+            <div className="flex flex-wrap gap-1.5 mt-2">
+              {['PAT', 'Check-in', 'NAPLAN'].map((src) => (
+                <span key={src} className="text-xs font-semibold px-2 py-1 rounded-md bg-brand-tint text-brand-blue">{src}</span>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="font-semibold text-brand-ink">Attendance</div>
+            <p className="text-brand-slate mt-1">The student&rsquo;s attendance rate divided by 10, so 92% shows as 9.2.</p>
+          </div>
         </div>
       </div>
     </div>
