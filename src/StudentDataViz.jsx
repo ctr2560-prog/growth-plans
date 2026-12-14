@@ -156,26 +156,28 @@ const SUPPORTS = {
       'University or external enrichment programs (e.g., UNSW Global)',
     ],
   },
+  // Attendance suggestions point back to the wellbeing team: they decide any
+  // action alongside the student's current support strategies.
   attendance: {
     '1D': [
-      'URGENT: Welfare check required — contact family today',
-      'Refer to Home School Liaison Officer (HSLO) immediately',
-      'Individual Attendance Improvement Plan required',
+      'Raise with the wellbeing team as a priority and check what supports are already in place',
+      'Wellbeing team to consider a Home School Liaison Officer (HSLO) referral, if not already involved',
+      'Attendance Improvement Plan, if the wellbeing team agrees one is needed',
     ],
     '1G': [
-      'Chronic absenteeism protocol — schedule family meeting',
-      'Weekly check-ins with wellbeing team and class teacher',
-      'Barrier identification: health, transport, bullying, anxiety',
+      'Check with the wellbeing team before contacting home, as the family may already be engaged',
+      'Agree regular check-ins between the wellbeing team and class teacher',
+      'Pass on any barriers you notice (health, transport, friendships, anxiety) to the wellbeing team',
     ],
     '1S': [
-      'Attendance concern — investigate patterns with family',
-      'Positive reinforcement strategies and attendance certificates',
-      'Check for consistent triggers (Mondays, specific subjects)',
+      'Check the student\'s current support strategies with the wellbeing team',
+      'Note any patterns you see (particular days or subjects) and share them with the wellbeing team',
+      'Recognise attendance positively, in line with existing support plans',
     ],
     '2D': [
-      'Below expected attendance — discuss at next parent contact',
-      'Set weekly attendance goals with student',
-      'Check for patterns (Mondays, specific subjects)',
+      'Mention attendance at the next parent contact, after checking with the wellbeing team',
+      'Set small, achievable attendance goals with the student',
+      'Note any patterns (Mondays, specific subjects) for the wellbeing team',
     ],
     '2G': [
       'Approaching target — celebrate recent progress',
@@ -314,6 +316,12 @@ const SupportTooltip = ({ x, y, metricName, level }) => {
         </span>
       </div>
       <div className="text-xs text-brand-slate mb-3 pb-3 border-b border-brand-line">{level.band}, {level.full}</div>
+      {/* only where action may be needed: Emerging, Working Towards, Delivering */}
+      {metricName === 'attendance' && ['1D', '1G', '1S', '2D', '2G'].includes(SUPPORT_KEY[level.label]) && (
+        <p className="text-xs text-brand-ink bg-brand-tint rounded-lg px-3 py-2 mb-3 leading-snug">
+          Agree any attendance action with the wellbeing team, alongside the supports already in place.
+        </p>
+      )}
       <div className="text-xs font-semibold text-brand-ink mb-2">Suggested supports</div>
       <ul className="space-y-1.5">
         {supports.map((s, i) => (
