@@ -6,7 +6,7 @@ import {
 import * as XLSX from 'xlsx';
 import { db } from './firebase';
 import {
-  GOAL_TYPES, metricsFor, LEVEL_NAMES, BANDS, getBandAndLevel, getGrowthTarget,
+  GOAL_TYPES, METRICS, metricsFor, LEVEL_NAMES, BANDS, getBandAndLevel, getGrowthTarget,
 } from './scale';
 import { doc, getDoc, getDocs, setDoc, deleteDoc, collection } from 'firebase/firestore';
 
@@ -277,6 +277,21 @@ const goalSnippet = (student, goals, words) => {
     };
   }
   return null;
+};
+
+// ── Level filter ──────────────────────────────────────────────────────────────
+
+// levelFilter is '' (any), a band abbr like "WT" (the whole band) or a level
+// code like "WT2". With area '' it matches if ANY of the student's scores is
+// there, e.g. "anyone Emerging in anything".
+const matchesLevel = (student, area, levelFilter) => {
+  if (!levelFilter) return true;
+  const keys = area ? [area] : metricsFor(student).map((m) => m.key);
+  return keys.some((k) => {
+    if (student[k] == null) return false;
+    const { band, level } = getBandAndLevel(student[k]);
+    return level.label === levelFilter || band.abbr === levelFilter;
+  });
 };
 
 // ── Tooltip ──────────────────────────────────────────────────────────────────
@@ -873,6 +888,8 @@ const StudentDataViz = () => {
   const [adminOpen, setAdminOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [classFilter, setClassFilter] = useState(''); // '' = all classes
+  const [areaFilter, setAreaFilter] = useState('');   // '' = any area, else a METRICS key
+  const [levelFilter, setLevelFilter] = useState(''); // '' = any level, band abbr or level code
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -940,7 +957,7 @@ const StudentDataViz = () => {
         setFileName(file.name);
         setUploadedAt(at);
         setSearchQuery('');
-        setClassFilter('');
+        clearFilters();
         setAdminOpen(false);
         setView('search');
       } catch {
@@ -958,7 +975,7 @@ const StudentDataViz = () => {
     setFileName('');
     setUploadedAt(null);
     setSearchQuery('');
-    setClassFilter('');
+    clearFilters();
     setSelectedStudent(null);
     setConfirmClear(false);
   };
@@ -972,9 +989,12 @@ const StudentDataViz = () => {
 
   const words = searchWords(searchQuery);
   const filteredStudents = data
-    ? data.filter((s) => (!classFilter || s.className === classFilter) && matchesSearch(s, goalsOf(s), words))
+    ? data.filter((s) => (!classFilter || s.className === classFilter)
+        && matchesLevel(s, areaFilter, levelFilter)
+        && matchesSearch(s, goalsOf(s), words))
     : [];
-  const filtering = Boolean(searchQuery || classFilter);
+  const filtering = Boolean(searchQuery || classFilter || levelFilter);
+  const clearFilters = () => { setClassFilter(''); setAreaFilter(''); setLevelFilter(''); };
 
   const searchRef = useRef(null);
 
@@ -982,7 +1002,7 @@ const StudentDataViz = () => {
   const goHome = () => {
     setSelectedStudent(null);
     setSearchQuery('');
-    setClassFilter('');
+    clearFilters();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -1207,12 +1227,45 @@ const StudentDataViz = () => {
                   </select>
                 )}
               </div>
+              <div className="flex items-center gap-1.5 mt-2 px-1">
+                <span className="text-xs text-brand-slate flex-shrink-0">Level</span>
+                <select
+                  value={areaFilter}
+                  onChange={(e) => setAreaFilter(e.target.value)}
+                  aria-label="Filter by area"
+                  className={`text-xs font-medium rounded-md border px-2 py-1 focus:outline-none focus:ring-2 focus:ring-brand-blue/30 min-w-0
+                      ${areaFilter ? 'border-brand-blue text-brand-blue bg-brand-tint' : 'border-brand-line text-brand-ink bg-white'}`}
+                >
+                  <option value="">Any area</option>
+                  {METRICS.map((m) => <option key={m.key} value={m.key}>{m.label}</option>)}
+                </select>
+                <select
+                  value={levelFilter}
+                  onChange={(e) => setLevelFilter(e.target.value)}
+                  aria-label="Filter by level"
+                  className={`text-xs font-medium rounded-md border px-2 py-1 focus:outline-none focus:ring-2 focus:ring-brand-blue/30 min-w-0
+                      ${levelFilter ? 'border-brand-blue text-brand-blue bg-brand-tint' : 'border-brand-line text-brand-ink bg-white'}` + ' flex-1'}
+                >
+                  <option value="">Any level</option>
+                  {BANDS.map((b) => (
+                    <optgroup key={b.id} label={b.name}>
+                      <option value={b.abbr}>All {b.name}</option>
+                      {b.levels.map((l) => <option key={l.label} value={l.label}>{l.label} · {l.name}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+                {(levelFilter || areaFilter || classFilter) && (
+                  <button onClick={clearFilters} className="text-xs font-medium text-brand-blue hover:text-brand-ink flex-shrink-0 px-1">
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="overflow-y-auto flex-1">
               {filteredStudents.length === 0 ? (
                 <p className="text-sm text-brand-slate p-6 text-center">
-                  {searchQuery ? <>No students match &ldquo;{searchQuery}&rdquo;{classFilter && ` in class ${classFilter}`}.</> : `No students in class ${classFilter}.`}
+                  {searchQuery ? <>No students match &ldquo;{searchQuery}&rdquo; with these filters.</> : 'No students match these filters.'}
                 </p>
               ) : filteredStudents.map((student, idx) => {
                 const active = selectedStudent?.name === student.name;
