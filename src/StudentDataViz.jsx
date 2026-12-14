@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Upload, FileSpreadsheet, Search, ArrowLeft, ChevronDown,
-  Users, Info, Shield, CheckCircle, Trash2, X, Pencil, Code2, Copy, Download,
+  Users, Info, Shield, CheckCircle, Trash2, X, Pencil, Code2, Copy, Download, Home,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { db } from './firebase';
@@ -915,6 +915,13 @@ const StudentDataViz = () => {
 
   const searchRef = useRef(null);
 
+  // Back to the cohort snapshot: clear the selected student and the search.
+  const goHome = () => {
+    setSelectedStudent(null);
+    setSearchQuery('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   if (view === 'loading') return null;
 
   return (
@@ -1048,14 +1055,28 @@ const StudentDataViz = () => {
       {/* ── Header ── */}
       <header className="bg-white border-b-2 border-brand-red sticky top-0 z-20">
         <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-[72px] flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={goHome}
+            title="Back to the home page"
+            className="flex items-center gap-3 min-w-0 text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-blue"
+          >
             <img src={`${import.meta.env.BASE_URL}logo.png`} alt="Sarah Redfern High School" className="h-11 w-auto" />
             <div className="min-w-0">
               <h1 className="font-display font-extrabold text-lg text-brand-ink leading-tight">Growth Plans</h1>
               <p className="text-xs text-brand-slate truncate">Sarah Redfern High School</p>
             </div>
-          </div>
+          </button>
           <div className="flex items-center gap-1">
+            {data && (
+              <button
+                onClick={goHome}
+                className="flex items-center gap-1.5 text-sm font-medium text-brand-slate hover:text-brand-ink hover:bg-brand-paper px-3 py-2 rounded-lg transition-colors"
+              >
+                <Home size={15} />
+                Home
+              </button>
+            )}
             <HowToRead />
             {!IS_EMBED && (
               <button
