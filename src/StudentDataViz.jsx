@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Upload, FileSpreadsheet, Search, ArrowLeft, ChevronDown,
-  Users, Info, Shield, CheckCircle, Trash2, X, Pencil, Code2, Copy, Download, Home,
+  Users, Info, Shield, CheckCircle, Trash2, X, Pencil, Code2, Copy, Download, Home, ClipboardCheck, History,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { db } from './firebase';
@@ -505,10 +505,114 @@ const emptyGoals = () => Object.fromEntries(GOAL_TYPES.map((g) => [g.key, '']));
 const goalsFromStudent = (student) =>
   Object.fromEntries(GOAL_TYPES.map((g) => [g.key, student[g.key] || '']));
 
+// Goal reviews. Each review closes off the current goal with an outcome and a
+// progress comment, then sets the next goal (which may be the same goal kept
+// going). Reviews are kept per goal type in `goalHistory` on the student's
+// studentComments document, newest first.
+const OUTCOMES = [
+  { key: 'achieved', label: 'Achieved',        cls: 'bg-green-50 text-green-800 border-green-200' },
+  { key: 'partly',   label: 'Partly achieved', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  { key: 'notyet',   label: 'Not yet',         cls: 'bg-brand-paper text-brand-slate border-brand-line' },
+];
+const outcomeOf = (key) => OUTCOMES.find((o) => o.key === key) || OUTCOMES[2];
+
+// No staff logins, so the reviewer's name is typed once and remembered by this browser.
+const NAME_KEY = 'growthPlans.reviewerName';
+const savedReviewerName = () => {
+  try { return localStorage.getItem(NAME_KEY) || ''; } catch { return ''; }
+};
+
+const shortDate = (iso) =>
+  new Date(iso).toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+
+const emptyHistory = () => Object.fromEntries(GOAL_TYPES.map((g) => [g.key, []]));
+
+const OutcomeTag = ({ outcome }) => {
+  const o = outcomeOf(outcome);
+  return <span className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full border ${o.cls}`}>{o.label}</span>;
+};
+
+const ReviewEntry = ({ r, showGoal }) => (
+  <div className="text-xs leading-relaxed">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <OutcomeTag outcome={r.outcome} />
+      <span className="text-brand-slate">{shortDate(r.reviewedAt)}{r.reviewedBy ? ` · ${r.reviewedBy}` : ''}</span>
+    </div>
+    {showGoal && <p className="text-brand-slate mt-1.5"><span className="font-semibold text-brand-ink">Goal: </span>{r.goal || '—'}</p>}
+    {r.comment && <p className="text-brand-ink mt-1">{r.comment}</p>}
+  </div>
+);
+
+const ReviewForm = ({ goalType, currentGoal, onCancel, onSave }) => {
+  const [outcome, setOutcome] = useState('');
+  const [comment, setComment] = useState('');
+  const [nextGoal, setNextGoal] = useState(currentGoal);
+  const [name, setName] = useState(savedReviewerName);
+  const [saving, setSaving] = useState(false);
+  const ready = outcome && name.trim();
+
+  const save = async () => {
+    setSaving(true);
+    try { localStorage.setItem(NAME_KEY, name.trim()); } catch { /* private mode */ }
+    const ok = await onSave({ outcome, comment: comment.trim(), nextGoal: nextGoal.trim(), name: name.trim() });
+    if (!ok) setSaving(false);
+  };
+
+  const field = 'w-full border border-brand-line rounded-lg p-2.5 text-sm text-brand-ink placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-blue focus:border-transparent resize-none';
+
+  return (
+    <div className="space-y-3">
+      <div>
+        <div className="text-xs font-semibold text-brand-ink mb-1.5">How did this goal go?</div>
+        <div className="flex flex-wrap gap-1.5">
+          {OUTCOMES.map((o) => (
+            <button key={o.key} type="button" onClick={() => setOutcome(o.key)}
+              aria-pressed={outcome === o.key}
+              className={`text-xs font-semibold px-2.5 py-1 rounded-full border transition-colors
+                ${outcome === o.key ? 'bg-brand-blue text-white border-brand-blue' : 'bg-white text-brand-slate border-brand-line hover:border-brand-blue'}`}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <label className="block">
+        <span className="text-xs font-semibold text-brand-ink">Progress comment</span>
+        <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3}
+          placeholder="What has the student done towards this goal?" className={`${field} mt-1`} />
+      </label>
+      <label className="block">
+        <span className="text-xs font-semibold text-brand-ink">Next {goalType.label.toLowerCase()} goal</span>
+        <textarea value={nextGoal} onChange={(e) => setNextGoal(e.target.value)} rows={3}
+          placeholder={goalType.placeholder} className={`${field} mt-1`} />
+        <span className="text-[11px] text-brand-slate">Leave as is to keep working on the same goal.</span>
+      </label>
+      <label className="block">
+        <span className="text-xs font-semibold text-brand-ink">Your name</span>
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Ms Nguyen"
+          className={`${field} mt-1`} />
+      </label>
+      <div className="flex justify-end gap-2 pt-1">
+        <button onClick={onCancel}
+          className="text-sm font-medium text-brand-slate hover:text-brand-ink border border-brand-line bg-white px-3 py-1.5 rounded-lg transition-colors">
+          Cancel
+        </button>
+        <button onClick={save} disabled={!ready || saving}
+          title={ready ? undefined : 'Choose an outcome and enter your name'}
+          className="text-sm font-semibold text-white bg-brand-blue hover:bg-brand-ink px-3 py-1.5 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+          {saving ? 'Saving…' : 'Save review'}
+        </button>
+      </div>
+    </div>
+  );
+};
+
 const StudentGoals = ({ student, onSaved }) => {
   const [goals, setGoals] = useState(emptyGoals);
+  const [history, setHistory] = useState(emptyHistory);
   const [draft, setDraft] = useState(emptyGoals);
   const [editing, setEditing] = useState(false);
+  const [reviewing, setReviewing] = useState(null); // goal type key being reviewed
+  const [showHistory, setShowHistory] = useState({});
   const [saving, setSaving] = useState(false);
   const [loaded, setLoaded] = useState(false);
 
@@ -521,6 +625,9 @@ const StudentGoals = ({ student, onSaved }) => {
       setGoals(Object.fromEntries(
         GOAL_TYPES.map((g) => [g.key, saved[g.key] || student[g.key] || ''])
       ));
+      setHistory(Object.fromEntries(
+        GOAL_TYPES.map((g) => [g.key, saved.goalHistory?.[g.key] || []])
+      ));
     }).catch(() => {
       setGoals(goalsFromStudent(student));
     }).finally(() => setLoaded(true));
@@ -529,6 +636,7 @@ const StudentGoals = ({ student, onSaved }) => {
 
   const startEditing = () => {
     setDraft(goals);
+    setReviewing(null);
     setEditing(true);
   };
 
@@ -551,13 +659,36 @@ const StudentGoals = ({ student, onSaved }) => {
     }
   };
 
+  const saveReview = async (key, { outcome, comment, nextGoal, name }) => {
+    const now = new Date().toISOString();
+    const entry = { goal: goals[key], outcome, comment, reviewedBy: name, reviewedAt: now };
+    const list = [entry, ...history[key]];
+    try {
+      // Only this goal type's list is written; merge leaves the others alone.
+      await setDoc(
+        commentRef(student.name),
+        { [key]: nextGoal, goalHistory: { [key]: list }, updatedAt: now },
+        { merge: true },
+      );
+      const nextGoals = { ...goals, [key]: nextGoal };
+      setGoals(nextGoals);
+      setHistory({ ...history, [key]: list });
+      onSaved?.({ [key]: nextGoal });
+      setReviewing(null);
+      return true;
+    } catch {
+      alert('Could not save the review. Check your connection and try again.');
+      return false;
+    }
+  };
+
   if (!loaded) return null;
 
   return (
     <section className="bg-white rounded-2xl border border-brand-line">
       <div className="flex items-center justify-between px-6 pt-5 pb-4">
         <h3 className="font-display font-bold text-brand-ink text-base">Goals</h3>
-        {!editing && (
+        {!editing && !reviewing && (
           <button
             onClick={startEditing}
             className="flex items-center gap-1.5 text-sm font-medium text-brand-blue hover:text-brand-ink px-3 py-1.5 rounded-lg hover:bg-brand-tint transition-colors"
@@ -569,24 +700,69 @@ const StudentGoals = ({ student, onSaved }) => {
       </div>
 
       <div className="grid md:grid-cols-3 border-t border-brand-line md:divide-x divide-y md:divide-y-0 divide-brand-line">
-        {GOAL_TYPES.map((g) => (
-          <div key={g.key} className="px-6 py-5">
-            <div className="font-semibold text-sm text-brand-blue mb-2">{g.label}</div>
-            {editing ? (
-              <textarea
-                value={draft[g.key]}
-                onChange={(e) => setDraft({ ...draft, [g.key]: e.target.value })}
-                rows={6}
-                placeholder={g.placeholder}
-                className="w-full border border-brand-line rounded-lg p-3 text-sm text-brand-ink placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-blue focus:border-transparent resize-none"
-              />
-            ) : (
-              <p className={`text-sm leading-relaxed ${goals[g.key] ? 'text-brand-ink' : 'text-brand-slate/60 italic'}`}>
-                {goals[g.key] || 'No goal set yet.'}
-              </p>
-            )}
-          </div>
-        ))}
+        {GOAL_TYPES.map((g) => {
+          const past = history[g.key];
+          const [latest, ...older] = past;
+          return (
+            <div key={g.key} className="px-6 py-5 flex flex-col">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <div className="font-semibold text-sm text-brand-blue">{g.label}</div>
+                {!editing && !reviewing && goals[g.key] && (
+                  <button onClick={() => setReviewing(g.key)}
+                    className="flex items-center gap-1 text-xs font-semibold text-brand-blue hover:text-brand-ink px-2 py-1 rounded-md hover:bg-brand-tint transition-colors">
+                    <ClipboardCheck size={13} />
+                    Review
+                  </button>
+                )}
+              </div>
+
+              {editing ? (
+                <textarea
+                  value={draft[g.key]}
+                  onChange={(e) => setDraft({ ...draft, [g.key]: e.target.value })}
+                  rows={6}
+                  placeholder={g.placeholder}
+                  className="w-full border border-brand-line rounded-lg p-3 text-sm text-brand-ink placeholder-gray-300 focus:outline-none focus:ring-2 focus:ring-brand-blue focus:border-transparent resize-none"
+                />
+              ) : reviewing === g.key ? (
+                <>
+                  <p className="text-sm leading-relaxed text-brand-slate mb-4 pb-4 border-b border-brand-line">{goals[g.key]}</p>
+                  <ReviewForm goalType={g} currentGoal={goals[g.key]}
+                    onCancel={() => setReviewing(null)}
+                    onSave={(r) => saveReview(g.key, r)} />
+                </>
+              ) : (
+                <>
+                  <p className={`text-sm leading-relaxed ${goals[g.key] ? 'text-brand-ink' : 'text-brand-slate/60 italic'}`}>
+                    {goals[g.key] || 'No goal set yet.'}
+                  </p>
+
+                  {latest && (
+                    <div className="mt-4 pt-4 border-t border-brand-line">
+                      <div className="text-[11px] font-semibold uppercase tracking-wide text-brand-slate mb-2">Last review</div>
+                      <ReviewEntry r={latest} showGoal={latest.goal !== goals[g.key]} />
+
+                      {older.length > 0 && (
+                        <>
+                          <button onClick={() => setShowHistory({ ...showHistory, [g.key]: !showHistory[g.key] })}
+                            className="flex items-center gap-1 text-xs font-medium text-brand-blue hover:text-brand-ink mt-3">
+                            <History size={12} />
+                            {showHistory[g.key] ? 'Hide' : 'Show'} earlier reviews ({older.length})
+                          </button>
+                          {showHistory[g.key] && (
+                            <div className="mt-3 space-y-3 pl-3 border-l-2 border-brand-line">
+                              {older.map((r) => <ReviewEntry key={r.reviewedAt} r={r} showGoal />)}
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })}
       </div>
 
       {editing && (
